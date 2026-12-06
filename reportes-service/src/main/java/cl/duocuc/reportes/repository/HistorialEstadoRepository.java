@@ -7,5 +7,5 @@ import java.util.List;
 
 public interface HistorialEstadoRepository extends JpaRepository<HistorialEstado, Long> {
 
-    List<HistorialEstado> findByReporteIdOrderByFechaAsc(Long reporteId);
+    List<HistorialEstado> findByReporteIdOrderByFechaAscIdAsc(Long reporteId);
 }

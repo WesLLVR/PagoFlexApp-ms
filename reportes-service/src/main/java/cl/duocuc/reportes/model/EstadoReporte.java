@@ -3,6 +3,7 @@ package cl.duocuc.reportes.model;
 public enum EstadoReporte {
     ABIERTO("Abierto"),
     EN_GESTION("En gestión"),
+    ESPERANDO_USUARIO("Esperando respuesta"),
     RESUELTO("Resuelto"),
     CERRADO("Cerrado");
 

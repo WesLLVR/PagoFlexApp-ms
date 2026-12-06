@@ -3,8 +3,10 @@ package cl.duocuc.reportes;
 import cl.duocuc.reportes.config.DatosIniciales;
 import cl.duocuc.reportes.model.EstadoReporte;
 import cl.duocuc.reportes.model.HistorialEstado;
+import cl.duocuc.reportes.model.Mensaje;
 import cl.duocuc.reportes.model.Reporte;
 import cl.duocuc.reportes.repository.HistorialEstadoRepository;
+import cl.duocuc.reportes.repository.MensajeRepository;
 import cl.duocuc.reportes.repository.ReporteRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,6 +34,9 @@ class DatosInicialesTest {
     @Mock
     private HistorialEstadoRepository historialRepository;
 
+    @Mock
+    private MensajeRepository mensajeRepository;
+
     @InjectMocks
     private DatosIniciales datosIniciales;
 
@@ -45,9 +50,11 @@ class DatosInicialesTest {
 
         verify(reporteRepository, atLeastOnce()).save(reportes.capture());
         verify(historialRepository, atLeastOnce()).save(any(HistorialEstado.class));
+        verify(mensajeRepository).save(any(Mensaje.class));
         List<Reporte> guardados = reportes.getAllValues();
         assertEquals("REP-0001", guardados.get(0).getNumero());
         assertTrue(guardados.stream().anyMatch(r -> r.getEstado() == EstadoReporte.ABIERTO));
+        assertTrue(guardados.stream().anyMatch(r -> r.getEstado() == EstadoReporte.ESPERANDO_USUARIO));
     }
 
     @Test

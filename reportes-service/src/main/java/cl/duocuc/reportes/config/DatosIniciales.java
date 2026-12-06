@@ -2,9 +2,11 @@ package cl.duocuc.reportes.config;
 
 import cl.duocuc.reportes.model.EstadoReporte;
 import cl.duocuc.reportes.model.HistorialEstado;
+import cl.duocuc.reportes.model.Mensaje;
 import cl.duocuc.reportes.model.MotivoReporte;
 import cl.duocuc.reportes.model.Reporte;
 import cl.duocuc.reportes.repository.HistorialEstadoRepository;
+import cl.duocuc.reportes.repository.MensajeRepository;
 import cl.duocuc.reportes.repository.ReporteRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.CommandLineRunner;
@@ -21,6 +23,7 @@ public class DatosIniciales implements CommandLineRunner {
 
     private final ReporteRepository reporteRepository;
     private final HistorialEstadoRepository historialRepository;
+    private final MensajeRepository mensajeRepository;
 
     @Override
     public void run(String... args) {
@@ -36,7 +39,7 @@ public class DatosIniciales implements CommandLineRunner {
         reporte("REP-0005", 17L, folio(hoy.minusMonths(6).minusDays(1), 17), conMes("Cuota social", hoy.minusMonths(6).minusDays(1)), "Club Los Halcones", 1L, "Camila Andrea Rojas Peña", MotivoReporte.OTRO, "El comprobante no muestra el número de cuota correcto.", hoy.minusMonths(5).plusDays(2), EstadoReporte.CERRADO, 9L, "Andrés Felipe Lagos Meza", "Corregimos el número de cuota en el comprobante.");
         reporte("REP-0006", 21L, folio(hoy.minusMonths(7).plusDays(9), 21), conMes("Aporte mensual", hoy.minusMonths(7).plusDays(9)), "Manos Abiertas", 1L, "Camila Andrea Rojas Peña", MotivoReporte.MONTO_INCORRECTO, "El monto del arriendo no coincide con mi contrato.", hoy.minusMonths(6).plusDays(6), EstadoReporte.CERRADO, 10L, "Daniela Sofía Ortiz Bravo", "Plaza Oriente confirmó que el monto corresponde al reajuste anual.");
         reporte("REP-0009", 50L, "CP-2026-0111", "Crédito de consumo", "Crédito Andino", 6L, "Héctor Manuel Pizarro Campos", MotivoReporte.MONTO_INCORRECTO, "Repacté el crédito y me siguen cobrando la cuota antigua.", hoy.minusDays(36), EstadoReporte.RESUELTO, 9L, "Andrés Felipe Lagos Meza", "La empresa anuló la cuota por repactación.");
-        reporte("REP-0011", 48L, "CP-2026-0109", "Arancel", "Instituto Cordillera", 4L, "Matías Ignacio Soto Vergara", MotivoReporte.YA_PAGUE, "Pagué por transferencia directa al instituto.", hoy.minusDays(17), EstadoReporte.EN_GESTION, 10L, "Daniela Sofía Ortiz Bravo", null);
+        reporte("REP-0011", 48L, "CP-2026-0109", "Arancel", "Instituto Cordillera", 4L, "Matías Ignacio Soto Vergara", MotivoReporte.YA_PAGUE, "Pagué por transferencia directa al instituto.", hoy.minusDays(17), EstadoReporte.ESPERANDO_USUARIO, 10L, "Daniela Sofía Ortiz Bravo", null);
         reporte("REP-0012", 36L, "CP-2026-0106", "Cuota pie departamento", "Altos del Maipo", 2L, "Luis Alberto Muñoz Tapia", MotivoReporte.MONTO_INCORRECTO, "No sé por qué me cobran $ 318.500.", hoy.minusDays(5), EstadoReporte.ABIERTO, null, null, null);
     }
 
@@ -58,6 +61,16 @@ public class DatosIniciales implements CommandLineRunner {
         paso(reporte.getId(), null, EstadoReporte.ABIERTO, creado, nombreUsuario, comentario);
         if (tomado != null) {
             paso(reporte.getId(), EstadoReporte.ABIERTO, EstadoReporte.EN_GESTION, tomado, nombreAgente, null);
+        }
+        if (estado == EstadoReporte.ESPERANDO_USUARIO) {
+            LocalDateTime pregunta = tomado.plusMinutes(20);
+            mensajeRepository.save(Mensaje.builder()
+                    .reporteId(reporte.getId()).autorId(agenteId).autor(nombreAgente).deSoporte(true)
+                    .texto("Hola, para validar tu pago necesito el comprobante de la transferencia. "
+                            + "¿Me lo puedes adjuntar como imagen o PDF?")
+                    .fecha(pregunta)
+                    .build());
+            paso(reporte.getId(), EstadoReporte.EN_GESTION, EstadoReporte.ESPERANDO_USUARIO, pregunta, nombreAgente, null);
         }
         if (resuelto != null) {
             paso(reporte.getId(), EstadoReporte.EN_GESTION, EstadoReporte.RESUELTO, resuelto, nombreAgente, respuesta);
