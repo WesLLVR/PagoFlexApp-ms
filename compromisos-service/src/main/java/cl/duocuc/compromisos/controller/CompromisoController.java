@@ -89,10 +89,10 @@ public class CompromisoController {
         return compromisoService.resumenCobranza(empresaId, mes);
     }
 
-    @Operation(summary = "Registra un compromiso nuevo")
+    @Operation(summary = "Registra una deuda y genera todas sus cuotas (monto total dividido o monto por cuota)")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public CompromisoResponse registrar(@RequestBody RegistroCompromisoRequest datos) {
+    public List<CompromisoResponse> registrar(@RequestBody RegistroCompromisoRequest datos) {
         return compromisoService.registrar(datos);
     }
 

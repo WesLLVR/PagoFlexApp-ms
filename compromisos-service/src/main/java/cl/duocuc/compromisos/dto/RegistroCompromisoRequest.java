@@ -10,7 +10,7 @@ public record RegistroCompromisoRequest(
         String correo,
         String telefono,
         String concepto,
-        Integer numeroCuota,
+        String tipoMonto,
         Integer totalCuotas,
         Integer monto,
         LocalDate vencimiento

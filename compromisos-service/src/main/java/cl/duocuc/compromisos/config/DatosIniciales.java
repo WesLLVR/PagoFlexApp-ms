@@ -12,7 +12,12 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.time.format.TextStyle;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Component
 @RequiredArgsConstructor
@@ -88,6 +93,29 @@ public class DatosIniciales implements CommandLineRunner {
         compromiso("CP-2026-0110", 5L, "Fernanda Paz Godoy Lagos", "17.562.904-1", e2, "Mensualidad", "Mensualidad", 8, 10, 185000, hoy.plusDays(4), EstadoCompromiso.PENDIENTE, 15L);
         anulado(compromiso("CP-2026-0111", 6L, "Héctor Manuel Pizarro Campos", "10.318.265-4", e3, "Crédito de consumo", "Crédito de consumo", 19, 36, 54200, hoy.minusDays(34), EstadoCompromiso.ANULADO, 17L), MotivoAnulacion.REPACTACION, 17L, hoy.minusDays(32));
         compromiso("CP-2026-0112", 7L, "Javiera Constanza Reyes Molina", "19.287.430-0", e6, "Cuota social", "Cuota social", 10, 12, 15000, hoy.minusDays(1), EstadoCompromiso.PAGADO, 18L);
+        completarCuotas();
+    }
+
+    private void completarCuotas() {
+        Map<String, List<Compromiso>> deudas = compromisoRepository.findAll().stream()
+                .filter(c -> c.getTotalCuotas() != null)
+                .collect(Collectors.groupingBy(c -> c.getUsuarioId() + "|" + c.getEmpresa().getId() + "|" + c.getDeuda(),
+                        LinkedHashMap::new, Collectors.toList()));
+        int numero = 500;
+        for (List<Compromiso> cuotas : deudas.values()) {
+            Compromiso ultima = cuotas.stream().max(Comparator.comparing(Compromiso::getNumeroCuota)).orElseThrow();
+            if (ultima.getEstado() == EstadoCompromiso.ANULADO) {
+                continue;
+            }
+            boolean conMes = !ultima.getConcepto().equals(ultima.getDeuda());
+            for (int n = ultima.getNumeroCuota() + 1; n <= ultima.getTotalCuotas(); n++) {
+                LocalDate vence = ultima.getVencimiento().plusMonths(n - ultima.getNumeroCuota());
+                compromiso(folio(vence, numero++), ultima.getUsuarioId(), ultima.getNombreUsuario(), ultima.getRutUsuario(),
+                        ultima.getEmpresa(), ultima.getDeuda(), conMes ? conMes(ultima.getDeuda(), vence) : ultima.getDeuda(),
+                        n, ultima.getTotalCuotas(), ultima.getMonto(), vence, EstadoCompromiso.PENDIENTE,
+                        ultima.getEjecutivoRegistroId());
+            }
+        }
     }
 
     private Empresa empresa(String codigo, String nombre, String razonSocial, String rut, String rubro,

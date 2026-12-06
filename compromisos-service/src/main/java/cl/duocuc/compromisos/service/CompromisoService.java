@@ -14,6 +14,7 @@ import cl.duocuc.compromisos.model.Compromiso;
 import cl.duocuc.compromisos.model.Empresa;
 import cl.duocuc.compromisos.model.EstadoCompromiso;
 import cl.duocuc.compromisos.model.MotivoAnulacion;
+import cl.duocuc.compromisos.model.TipoMonto;
 import cl.duocuc.compromisos.repository.CompromisoRepository;
 import cl.duocuc.compromisos.util.Paginacion;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -38,6 +40,8 @@ public class CompromisoService {
     private static final String VENCIDO = "VENCIDO";
     private static final String VIGENTE = "VIGENTE";
     private static final int MONTO_MAXIMO = 50_000_000;
+    private static final int MAXIMO_CUOTAS = 60;
+    private static final int MONTO_MINIMO_CUOTA = 1000;
     private static final Set<String> ORDEN_ASCENDENTE = Set.of(VIGENTE, "PENDIENTE", VENCIDO, "EN_REVISION");
     private static final DateTimeFormatter FORMATO_FECHA = DateTimeFormatter.ofPattern("dd-MM-yyyy");
 
@@ -152,13 +156,14 @@ public class CompromisoService {
         return new ResumenCobranzaResponse(periodo.toString(), pagados, pendientes, vencidos, enRevision, anulados, recaudado, tasa);
     }
 
-    public CompromisoResponse registrar(RegistroCompromisoRequest datos) {
+    public List<CompromisoResponse> registrar(RegistroCompromisoRequest datos) {
         Empresa empresa = empresaService.buscar(datos.empresaId());
-        validarRegistro(datos);
+        TipoMonto tipo = validarRegistro(datos);
+        int cuotas = datos.totalCuotas() == null ? 1 : datos.totalCuotas();
 
         String rut = datos.rut().trim().toUpperCase(Locale.ROOT);
         UsuarioDto persona = usuarioClient.buscarPorRut(rut);
-        String concepto = datos.concepto().trim();
+        String concepto = datos.concepto().trim().replaceAll("\\s+", " ");
 
         if (persona == null) {
             if (vacio(datos.nombre()) || vacio(datos.correo()) || vacio(datos.telefono())) {
@@ -166,28 +171,36 @@ public class CompromisoService {
                         "La persona no está registrada en PagoFlex. Ingresa su nombre, correo y teléfono");
             }
             persona = usuarioClient.crear(new CrearPersonaDto(datos.nombre(), rut, datos.correo(), datos.telefono()));
-        } else if (existeDuplicado(persona.id(), empresa.getId(), concepto, datos.numeroCuota())) {
+        } else if (!"USUARIO_FINAL".equals(persona.rol())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Ya existe este compromiso para la persona (misma empresa, concepto y cuota)");
+                    "Ese RUT pertenece a un trabajador de PagoFlex, no a un cliente");
+        } else if (existeDeuda(persona.id(), empresa.getId(), concepto)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Esta persona ya tiene una deuda \"" + concepto + "\" en tu empresa. Usa otro concepto (por ejemplo, agrega el año)");
         }
 
-        Compromiso nuevo = Compromiso.builder()
-                .folio(siguienteFolio())
-                .usuarioId(persona.id())
-                .nombreUsuario(persona.nombre())
-                .rutUsuario(persona.rut())
-                .empresa(empresa)
-                .deuda(concepto)
-                .concepto(concepto)
-                .numeroCuota(datos.numeroCuota())
-                .totalCuotas(datos.totalCuotas())
-                .monto(datos.monto())
-                .vencimiento(datos.vencimiento())
-                .estado(EstadoCompromiso.PENDIENTE)
-                .ejecutivoRegistroId(datos.ejecutivoId())
-                .fechaRegistro(hoy())
-                .build();
-        return aRespuesta(compromisoRepository.save(nuevo));
+        int[] montos = tipo.repartir(datos.monto(), cuotas);
+        List<CompromisoResponse> creados = new ArrayList<>();
+        for (int i = 0; i < cuotas; i++) {
+            Compromiso nuevo = Compromiso.builder()
+                    .folio(siguienteFolio())
+                    .usuarioId(persona.id())
+                    .nombreUsuario(persona.nombre())
+                    .rutUsuario(persona.rut())
+                    .empresa(empresa)
+                    .deuda(concepto)
+                    .concepto(concepto)
+                    .numeroCuota(cuotas == 1 ? null : i + 1)
+                    .totalCuotas(cuotas == 1 ? null : cuotas)
+                    .monto(montos[i])
+                    .vencimiento(datos.vencimiento().plusMonths(i))
+                    .estado(EstadoCompromiso.PENDIENTE)
+                    .ejecutivoRegistroId(datos.ejecutivoId())
+                    .fechaRegistro(hoy())
+                    .build();
+            creados.add(aRespuesta(compromisoRepository.save(nuevo)));
+        }
+        return creados;
     }
 
     public CompromisoResponse cambiarEstado(Long id, String estado) {
@@ -297,39 +310,52 @@ public class CompromisoService {
         return "\"" + compromiso.getConcepto() + "\"";
     }
 
-    private void validarRegistro(RegistroCompromisoRequest datos) {
+    private TipoMonto validarRegistro(RegistroCompromisoRequest datos) {
         if (vacio(datos.rut())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El RUT es obligatorio");
         }
         if (vacio(datos.concepto()) || datos.concepto().trim().length() < 3 || datos.concepto().trim().length() > 60) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El concepto debe tener entre 3 y 60 caracteres");
         }
+        TipoMonto tipo;
+        try {
+            tipo = TipoMonto.valueOf(vacio(datos.tipoMonto()) ? "" : datos.tipoMonto().trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indica si el monto es el total de la deuda o el valor de cada cuota");
+        }
+        int cuotas = datos.totalCuotas() == null ? 1 : datos.totalCuotas();
+        if (cuotas < 1 || cuotas > MAXIMO_CUOTAS) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El número de cuotas debe estar entre 1 y " + MAXIMO_CUOTAS);
+        }
         if (datos.monto() == null || datos.monto() <= 0 || datos.monto() > MONTO_MAXIMO) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El monto debe ser mayor que cero y menor a 50.000.000");
+        }
+        int montoCuota = tipo == TipoMonto.TOTAL ? datos.monto() / cuotas : datos.monto();
+        if (montoCuota < MONTO_MINIMO_CUOTA) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Cada cuota debe ser de al menos $" + MONTO_MINIMO_CUOTA + ". Usa menos cuotas o un monto mayor");
+        }
+        if (tipo == TipoMonto.POR_CUOTA && (long) datos.monto() * cuotas > MONTO_MAXIMO) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La deuda total no puede superar 50.000.000");
         }
         if (datos.vencimiento() == null || datos.vencimiento().isBefore(hoy())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La fecha de vencimiento no puede ser anterior a hoy");
         }
-        Integer cuota = datos.numeroCuota();
-        Integer total = datos.totalCuotas();
-        if ((cuota == null) != (total == null)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indica el número de cuota y el total de cuotas");
+        if (datos.vencimiento().isAfter(hoy().plusYears(2))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El primer vencimiento no puede ser en más de 2 años");
         }
-        if (cuota != null && (cuota <= 0 || total <= 0 || cuota > total)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La cuota debe ser mayor que cero y no superar el total");
-        }
+        return tipo;
     }
 
-    private boolean existeDuplicado(Long usuarioId, Long empresaId, String concepto, Integer numeroCuota) {
-        return compromisoRepository.findByUsuarioIdAndEmpresaIdAndConceptoIgnoreCase(usuarioId, empresaId, concepto)
+    private boolean existeDeuda(Long usuarioId, Long empresaId, String concepto) {
+        return compromisoRepository.findByUsuarioIdAndEmpresaIdAndDeudaIgnoreCaseOrderByNumeroCuotaAsc(usuarioId, empresaId, concepto)
                 .stream()
-                .filter(c -> c.getEstado() != EstadoCompromiso.ANULADO)
-                .anyMatch(c -> numeroCuota == null ? c.getNumeroCuota() == null : numeroCuota.equals(c.getNumeroCuota()));
+                .anyMatch(c -> c.getEstado() != EstadoCompromiso.ANULADO);
     }
 
     private String siguienteFolio() {
         long siguiente = compromisoRepository.findTopByOrderByIdDesc().map(Compromiso::getId).orElse(0L) + 1;
-        return String.format(Locale.ROOT, "CP-%d-%04d", hoy().getYear(), 300 + siguiente);
+        return String.format(Locale.ROOT, "CP-%d-%04d", hoy().getYear(), 1000 + siguiente);
     }
 
     private EstadoCompromiso convertir(String estado) {

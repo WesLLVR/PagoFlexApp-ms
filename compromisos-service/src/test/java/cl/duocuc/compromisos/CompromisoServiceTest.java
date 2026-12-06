@@ -120,47 +120,6 @@ class CompromisoServiceTest {
     }
 
     @Test
-    void registrar_compromisoRepetido_responde409() {
-        when(empresaService.buscar(6L)).thenReturn(club);
-        when(usuarioClient.buscarPorRut("15.834.207-3"))
-                .thenReturn(new UsuarioDto(1L, "Camila Rojas", "15.834.207-3", "camila@pagoflex.cl"));
-        when(compromisoRepository.findByUsuarioIdAndEmpresaIdAndConceptoIgnoreCase(1L, 6L, "Cuota social"))
-                .thenReturn(List.of(cuota(11L, 11, LocalDate.now().plusDays(29), EstadoCompromiso.PENDIENTE)));
-
-        RegistroCompromisoRequest datos = new RegistroCompromisoRequest(6L, 18L, "15.834.207-3", null, null, null,
-                "Cuota social", 11, 12, 15000, LocalDate.now().plusDays(10));
-
-        ResponseStatusException error = assertThrows(ResponseStatusException.class,
-                () -> compromisoService.registrar(datos));
-
-        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
-    }
-
-    @Test
-    void registrar_personaNuevaSinDatosDeContacto_responde400() {
-        when(empresaService.buscar(6L)).thenReturn(club);
-        when(usuarioClient.buscarPorRut("11.111.111-1")).thenReturn(null);
-
-        RegistroCompromisoRequest datos = new RegistroCompromisoRequest(6L, 18L, "11.111.111-1", null, null, null,
-                "Cuota social", 1, 12, 15000, LocalDate.now().plusDays(10));
-
-        ResponseStatusException error = assertThrows(ResponseStatusException.class,
-                () -> compromisoService.registrar(datos));
-
-        assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
-        verify(usuarioClient, never()).crear(any());
-    }
-
-    private void devolverAlGuardar() {
-        when(compromisoRepository.save(any(Compromiso.class))).thenAnswer(invocacion -> invocacion.getArgument(0));
-    }
-
-    private RegistroCompromisoRequest registro(String rut, String concepto, Integer cuota, Integer total, Integer monto,
-                                               LocalDate vencimiento) {
-        return new RegistroCompromisoRequest(6L, 18L, rut, null, null, null, concepto, cuota, total, monto, vencimiento);
-    }
-
-    @Test
     void listar_porEmpresaConMesYBusqueda_filtraYOrdena() {
         LocalDate enDiezDias = LocalDate.now().plusDays(10);
         Compromiso otraPersona = cuota(20L, 3, enDiezDias, EstadoCompromiso.PENDIENTE);
@@ -311,59 +270,6 @@ class CompromisoServiceTest {
     }
 
     @Test
-    void registrar_personaExistente_guardaConFolioNuevo() {
-        when(empresaService.buscar(6L)).thenReturn(club);
-        when(usuarioClient.buscarPorRut("15.834.207-3"))
-                .thenReturn(new UsuarioDto(1L, "Camila Rojas", "15.834.207-3", "camila@pagoflex.cl"));
-        when(compromisoRepository.findByUsuarioIdAndEmpresaIdAndConceptoIgnoreCase(1L, 6L, "Cuota social"))
-                .thenReturn(List.of(cuota(11L, 11, LocalDate.now().plusDays(29), EstadoCompromiso.ANULADO)));
-        when(compromisoRepository.findTopByOrderByIdDesc()).thenReturn(Optional.of(cuota(51L, 1, LocalDate.now(), EstadoCompromiso.PAGADO)));
-        devolverAlGuardar();
-
-        CompromisoResponse respuesta = compromisoService.registrar(
-                registro("15.834.207-3", " Cuota social ", 11, 12, 15000, LocalDate.now().plusDays(10)));
-
-        assertEquals("CP-" + LocalDate.now().getYear() + "-0352", respuesta.folio());
-        assertEquals("PENDIENTE", respuesta.estado());
-    }
-
-    @Test
-    void registrar_personaNueva_laCreaEnUsuarios() {
-        when(empresaService.buscar(6L)).thenReturn(club);
-        when(usuarioClient.buscarPorRut("20.111.222-3")).thenReturn(null);
-        when(usuarioClient.crear(any(CrearPersonaDto.class)))
-                .thenReturn(new UsuarioDto(21L, "Ana Torres", "20.111.222-3", "ana@pagoflex.cl"));
-        when(compromisoRepository.findTopByOrderByIdDesc()).thenReturn(Optional.empty());
-        devolverAlGuardar();
-
-        CompromisoResponse respuesta = compromisoService.registrar(new RegistroCompromisoRequest(6L, 18L, "20.111.222-3",
-                "Ana Torres", "ana@pagoflex.cl", "912345678", "Cuota social", null, null, 15000, LocalDate.now()));
-
-        assertEquals(21L, respuesta.usuarioId());
-        assertEquals("CP-" + LocalDate.now().getYear() + "-0301", respuesta.folio());
-    }
-
-    @Test
-    void registrar_conDatosInvalidos_responde400() {
-        when(empresaService.buscar(6L)).thenReturn(club);
-        LocalDate manana = LocalDate.now().plusDays(1);
-        List<RegistroCompromisoRequest> invalidos = List.of(
-                registro(" ", "Cuota social", 1, 12, 15000, manana),
-                registro("15.834.207-3", "Cu", 1, 12, 15000, manana),
-                registro("15.834.207-3", "Cuota social", 1, 12, 0, manana),
-                registro("15.834.207-3", "Cuota social", 1, 12, null, manana),
-                registro("15.834.207-3", "Cuota social", 1, 12, 15000, LocalDate.now().minusDays(1)),
-                registro("15.834.207-3", "Cuota social", 1, null, 15000, manana),
-                registro("15.834.207-3", "Cuota social", 13, 12, 15000, manana));
-
-        for (RegistroCompromisoRequest datos : invalidos) {
-            assertEquals(HttpStatus.BAD_REQUEST,
-                    assertThrows(ResponseStatusException.class, () -> compromisoService.registrar(datos)).getStatusCode());
-        }
-        verify(compromisoRepository, never()).save(any(Compromiso.class));
-    }
-
-    @Test
     void cambiarEstado_transicionesPermitidas() {
         when(compromisoRepository.findById(10L)).thenReturn(Optional.of(cuota(10L, 10, LocalDate.now(), EstadoCompromiso.PENDIENTE)));
         when(compromisoRepository.findById(11L)).thenReturn(Optional.of(cuota(11L, 11, LocalDate.now(), EstadoCompromiso.EN_REVISION)));
@@ -423,4 +329,166 @@ class CompromisoServiceTest {
         assertEquals(HttpStatus.CONFLICT,
                 assertThrows(ResponseStatusException.class, () -> compromisoService.eliminar(9L)).getStatusCode());
     }
+    private void devolverAlGuardar() {
+        when(compromisoRepository.save(any(Compromiso.class))).thenAnswer(invocacion -> invocacion.getArgument(0));
+    }
+
+    private RegistroCompromisoRequest registro(String rut, String concepto, String tipo, Integer cuotas, Integer monto,
+                                               LocalDate vencimiento) {
+        return new RegistroCompromisoRequest(6L, 18L, rut, null, null, null, concepto, tipo, cuotas, monto, vencimiento);
+    }
+
+    private final UsuarioDto camilaDto = new UsuarioDto(1L, "Camila Rojas", "15.834.207-3", "camila@pagoflex.cl", "USUARIO_FINAL");
+
+    private void prepararRegistro() {
+        when(empresaService.buscar(6L)).thenReturn(club);
+        when(usuarioClient.buscarPorRut("15.834.207-3")).thenReturn(camilaDto);
+        when(compromisoRepository.findTopByOrderByIdDesc()).thenReturn(Optional.empty());
+        when(compromisoRepository.save(any(Compromiso.class))).thenAnswer(invocacion -> {
+            Compromiso c = invocacion.getArgument(0);
+            c.setId(300L + (c.getNumeroCuota() == null ? 0 : c.getNumeroCuota()));
+            return c;
+        });
+    }
+
+    @Test
+    void registrar_montoTotal_seDivideEnCuotasMensuales() {
+        prepararRegistro();
+        LocalDate primero = LocalDate.now().plusDays(10);
+
+        List<CompromisoResponse> cuotas = compromisoService.registrar(
+                registro("15.834.207-3", " Curso   de inglés ", "total", 12, 1_200_000, primero));
+
+        assertEquals(12, cuotas.size());
+        assertTrue(cuotas.stream().allMatch(c -> c.monto() == 100_000));
+        assertEquals(1, cuotas.get(0).numeroCuota());
+        assertEquals(12, cuotas.get(11).totalCuotas());
+        assertEquals(primero, cuotas.get(0).vencimiento());
+        assertEquals(primero.plusMonths(11), cuotas.get(11).vencimiento());
+        assertEquals("Curso de inglés", cuotas.get(0).concepto());
+    }
+
+    @Test
+    void registrar_montoTotalNoExacto_laUltimaCuotaAjustaLaDiferencia() {
+        prepararRegistro();
+
+        List<CompromisoResponse> cuotas = compromisoService.registrar(
+                registro("15.834.207-3", "Curso de inglés", "TOTAL", 3, 100_000, LocalDate.now()));
+
+        assertEquals(List.of(33_333, 33_333, 33_334), cuotas.stream().map(CompromisoResponse::monto).toList());
+        assertEquals(100_000, cuotas.stream().mapToInt(CompromisoResponse::monto).sum());
+    }
+
+    @Test
+    void registrar_montoPorCuota_cobraEseValorEnCadaUna() {
+        prepararRegistro();
+
+        List<CompromisoResponse> cuotas = compromisoService.registrar(
+                registro("15.834.207-3", "Cuota social", "POR_CUOTA", 4, 15_000, LocalDate.now()));
+
+        assertEquals(4, cuotas.size());
+        assertTrue(cuotas.stream().allMatch(c -> c.monto() == 15_000));
+    }
+
+    @Test
+    void registrar_pagoUnico_noTieneNumeroDeCuota() {
+        prepararRegistro();
+
+        List<CompromisoResponse> cuotas = compromisoService.registrar(
+                registro("15.834.207-3", "Multa", "TOTAL", null, 25_000, LocalDate.now()));
+
+        assertEquals(1, cuotas.size());
+        assertNull(cuotas.get(0).numeroCuota());
+        assertNull(cuotas.get(0).totalCuotas());
+        assertEquals("CP-" + LocalDate.now().getYear() + "-1001", cuotas.get(0).folio());
+    }
+
+    @Test
+    void registrar_deudaRepetida_responde409() {
+        when(empresaService.buscar(6L)).thenReturn(club);
+        when(usuarioClient.buscarPorRut("15.834.207-3")).thenReturn(camilaDto);
+        when(compromisoRepository.findByUsuarioIdAndEmpresaIdAndDeudaIgnoreCaseOrderByNumeroCuotaAsc(1L, 6L, "Cuota social"))
+                .thenReturn(List.of(cuota(11L, 11, LocalDate.now().plusDays(29), EstadoCompromiso.PENDIENTE)));
+
+        assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class, () -> compromisoService.registrar(
+                registro("15.834.207-3", "Cuota social", "TOTAL", 12, 180_000, LocalDate.now()))).getStatusCode());
+        verify(compromisoRepository, never()).save(any(Compromiso.class));
+    }
+
+    @Test
+    void registrar_deudaAnulada_permiteRegistrarlaDeNuevo() {
+        prepararRegistro();
+        when(compromisoRepository.findByUsuarioIdAndEmpresaIdAndDeudaIgnoreCaseOrderByNumeroCuotaAsc(1L, 6L, "Cuota social"))
+                .thenReturn(List.of(cuota(11L, 11, LocalDate.now().plusDays(29), EstadoCompromiso.ANULADO)));
+
+        assertEquals(2, compromisoService.registrar(
+                registro("15.834.207-3", "Cuota social", "POR_CUOTA", 2, 15_000, LocalDate.now())).size());
+    }
+
+    @Test
+    void registrar_rutDeUnTrabajador_responde409() {
+        when(empresaService.buscar(6L)).thenReturn(club);
+        when(usuarioClient.buscarPorRut("16.248.317-K"))
+                .thenReturn(new UsuarioDto(9L, "Andrés Lagos", "16.248.317-K", "andres@pagoflex.cl", "AGENTE"));
+
+        assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class, () -> compromisoService.registrar(
+                registro("16.248.317-k", "Cuota social", "TOTAL", 1, 15_000, LocalDate.now()))).getStatusCode());
+    }
+
+    @Test
+    void registrar_personaNueva_laCreaYRecibeSusCuotas() {
+        when(empresaService.buscar(6L)).thenReturn(club);
+        when(usuarioClient.buscarPorRut("19.876.543-0")).thenReturn(null);
+        when(usuarioClient.crear(new CrearPersonaDto("Ana Torres", "19.876.543-0", "ana@pagoflex.cl", "912345678")))
+                .thenReturn(new UsuarioDto(30L, "Ana Torres", "19.876.543-0", "ana@pagoflex.cl", "USUARIO_FINAL"));
+        when(compromisoRepository.findTopByOrderByIdDesc()).thenReturn(Optional.empty());
+        devolverAlGuardar();
+
+        List<CompromisoResponse> cuotas = compromisoService.registrar(new RegistroCompromisoRequest(6L, 18L, "19.876.543-0",
+                "Ana Torres", "ana@pagoflex.cl", "912345678", "Curso de inglés", "TOTAL", 2, 90_000, LocalDate.now()));
+
+        assertEquals(2, cuotas.size());
+        assertTrue(cuotas.stream().allMatch(c -> c.usuarioId() == 30L && c.monto() == 45_000));
+    }
+
+    @Test
+    void registrar_personaNuevaSinDatosDeContacto_responde400() {
+        when(empresaService.buscar(6L)).thenReturn(club);
+        when(usuarioClient.buscarPorRut("19.876.543-0")).thenReturn(null);
+
+        assertEquals(HttpStatus.BAD_REQUEST, assertThrows(ResponseStatusException.class, () -> compromisoService.registrar(
+                registro("19.876.543-0", "Cuota social", "TOTAL", 1, 15_000, LocalDate.now()))).getStatusCode());
+        verify(usuarioClient, never()).crear(any());
+    }
+
+    @Test
+    void registrar_conDatosInvalidos_responde400() {
+        when(empresaService.buscar(6L)).thenReturn(club);
+        LocalDate manana = LocalDate.now().plusDays(1);
+        List<RegistroCompromisoRequest> invalidos = List.of(
+                registro(" ", "Cuota social", "TOTAL", 1, 15000, manana),
+                registro("15.834.207-3", "Cu", "TOTAL", 1, 15000, manana),
+                registro("15.834.207-3", "Cuota social", null, 1, 15000, manana),
+                registro("15.834.207-3", "Cuota social", "MENSUAL", 1, 15000, manana),
+                registro("15.834.207-3", "Cuota social", "TOTAL", 0, 15000, manana),
+                registro("15.834.207-3", "Cuota social", "TOTAL", 61, 900000, manana),
+                registro("15.834.207-3", "Cuota social", "TOTAL", 1, 0, manana),
+                registro("15.834.207-3", "Cuota social", "TOTAL", 1, null, manana),
+                registro("15.834.207-3", "Cuota social", "TOTAL", 1, 60_000_000, manana),
+                registro("15.834.207-3", "Cuota social", "TOTAL", 12, 5000, manana),
+                registro("15.834.207-3", "Cuota social", "POR_CUOTA", 5, 999, manana),
+                registro("15.834.207-3", "Cuota social", "POR_CUOTA", 3, 50_000_000, manana),
+                registro("15.834.207-3", "Cuota social", "POR_CUOTA", 60, 50_000_000, manana),
+                registro("15.834.207-3", "Cuota social", "TOTAL", 1, 15000, LocalDate.now().minusDays(1)),
+                registro("15.834.207-3", "Cuota social", "TOTAL", 1, 15000, null),
+                registro("15.834.207-3", "Cuota social", "TOTAL", 1, 15000, LocalDate.now().plusYears(3)));
+
+        for (RegistroCompromisoRequest datos : invalidos) {
+            assertEquals(HttpStatus.BAD_REQUEST,
+                    assertThrows(ResponseStatusException.class, () -> compromisoService.registrar(datos)).getStatusCode(),
+                    datos.toString());
+        }
+        verify(compromisoRepository, never()).save(any(Compromiso.class));
+    }
+
 }

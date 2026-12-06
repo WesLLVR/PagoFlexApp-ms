@@ -102,12 +102,13 @@ class CompromisoControllerTest {
 
     @Test
     void registrar_devuelve201() throws Exception {
-        when(compromisoService.registrar(any(RegistroCompromisoRequest.class))).thenReturn(compromiso);
+        when(compromisoService.registrar(any(RegistroCompromisoRequest.class))).thenReturn(List.of(compromiso));
 
         mockMvc.perform(post("/api/compromisos")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"empresaId\":6,\"ejecutivoId\":18,\"rut\":\"15.834.207-3\",\"concepto\":\"Cuota social\",\"monto\":15000,\"vencimiento\":\"2030-01-10\"}"))
-                .andExpect(status().isCreated());
+                        .content("{\"empresaId\":6,\"ejecutivoId\":18,\"rut\":\"15.834.207-3\",\"concepto\":\"Cuota social\",\"tipoMonto\":\"TOTAL\",\"totalCuotas\":1,\"monto\":15000,\"vencimiento\":\"2030-01-10\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].id").exists());
     }
 
     @Test
