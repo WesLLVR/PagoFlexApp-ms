@@ -1,7 +1,10 @@
 package cl.duocuc.usuarios;
 
 import cl.duocuc.usuarios.controller.UsuarioController;
+import cl.duocuc.usuarios.dto.AccionAdminRequest;
 import cl.duocuc.usuarios.dto.ActualizarPerfilRequest;
+import cl.duocuc.usuarios.dto.CambiarEstadoRequest;
+import cl.duocuc.usuarios.dto.RegistroUsuarioRequest;
 import cl.duocuc.usuarios.dto.CambiarContrasenaRequest;
 import cl.duocuc.usuarios.dto.CrearPersonaRequest;
 import cl.duocuc.usuarios.dto.LoginRequest;
@@ -33,6 +36,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -51,7 +55,7 @@ class UsuarioControllerTest {
     private MockMvc mockMvc;
 
     private final UsuarioResponse camila = new UsuarioResponse(1L, "Camila Rojas", "15.834.207-3", "camila@pagoflex.cl",
-            null, null, "USUARIO_FINAL", "Usuario final", null, null, null);
+            null, null, "USUARIO_FINAL", "Usuario final", null, null, null, true, false);
 
     @BeforeEach
     void preparar() {
@@ -100,11 +104,11 @@ class UsuarioControllerTest {
 
     @Test
     void login_devuelve200ConElUsuario() throws Exception {
-        when(usuarioService.iniciarSesion(new LoginRequest("camila@pagoflex.cl", "123456"))).thenReturn(camila);
+        when(usuarioService.iniciarSesion(new LoginRequest("camila@pagoflex.cl", "PagoFlex#2026"))).thenReturn(camila);
 
         mockMvc.perform(post("/api/usuarios/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"correo\":\"camila@pagoflex.cl\",\"contrasena\":\"123456\"}"))
+                        .content("{\"correo\":\"camila@pagoflex.cl\",\"contrasena\":\"PagoFlex#2026\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.nombre").value("Camila Rojas"))
                 .andExpect(jsonPath("$.rol").value("USUARIO_FINAL"));
@@ -112,19 +116,20 @@ class UsuarioControllerTest {
 
     @Test
     void recuperarYRestablecer_respondenCorrectamente() throws Exception {
-        when(usuarioService.recuperar("camila@pagoflex.cl")).thenReturn(new RecuperarResponse("camila@pagoflex.cl", "123456", 15));
+        when(usuarioService.recuperar("camila@pagoflex.cl")).thenReturn(new RecuperarResponse("c*****@pagoflex.cl", 15));
 
         mockMvc.perform(post("/api/usuarios/recuperar")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"correo\":\"camila@pagoflex.cl\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.codigo").value("123456"));
+                .andExpect(jsonPath("$.correo").value("c*****@pagoflex.cl"))
+                .andExpect(jsonPath("$.codigo").doesNotExist());
         mockMvc.perform(post("/api/usuarios/restablecer")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"correo\":\"camila@pagoflex.cl\",\"codigo\":\"123456\",\"nueva\":\"nueva123\"}"))
+                        .content("{\"correo\":\"camila@pagoflex.cl\",\"codigo\":\"123456\",\"nueva\":\"Nueva#2026\"}"))
                 .andExpect(status().isNoContent());
 
-        verify(usuarioService).restablecer(new RestablecerRequest("camila@pagoflex.cl", "123456", "nueva123"));
+        verify(usuarioService).restablecer(new RestablecerRequest("camila@pagoflex.cl", "123456", "Nueva#2026"));
     }
 
     @Test
@@ -137,10 +142,10 @@ class UsuarioControllerTest {
                 .andExpect(status().isOk());
         mockMvc.perform(put("/api/usuarios/1/contrasena")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"actual\":\"123456\",\"nueva\":\"nueva123\"}"))
+                        .content("{\"actual\":\"123456\",\"nueva\":\"Nueva#2026\"}"))
                 .andExpect(status().isNoContent());
 
-        verify(usuarioService).cambiarContrasena(1L, new CambiarContrasenaRequest("123456", "nueva123"));
+        verify(usuarioService).cambiarContrasena(1L, new CambiarContrasenaRequest("123456", "Nueva#2026"));
     }
 
     @Test
@@ -164,5 +169,42 @@ class UsuarioControllerTest {
         mockMvc.perform(delete("/api/usuarios/1")).andExpect(status().isNoContent());
 
         verify(usuarioService).eliminar(1L);
+    }
+
+    @Test
+    void registroDeAdministrador_devuelve201() throws Exception {
+        when(usuarioService.registrar(any(RegistroUsuarioRequest.class))).thenReturn(camila);
+
+        mockMvc.perform(post("/api/usuarios/registro")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"adminId\":21,\"nombre\":\"Camila Rojas\",\"rut\":\"15.834.207-3\",\"correo\":\"camila@pagoflex.cl\",\"telefono\":\"912345678\",\"rol\":\"USUARIO_FINAL\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.activo").value(true));
+    }
+
+    @Test
+    void cambiarEstadoYReenviarClave_respondenConElUsuario() throws Exception {
+        when(usuarioService.cambiarEstado(1L, new CambiarEstadoRequest(21L, false))).thenReturn(camila);
+        when(usuarioService.reenviarClaveTemporal(1L, new AccionAdminRequest(21L))).thenReturn(camila);
+
+        mockMvc.perform(patch("/api/usuarios/1/estado")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"adminId\":21,\"activo\":false}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/usuarios/1/clave-temporal")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"adminId\":21}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void cuentaBloqueada_devuelve423() throws Exception {
+        when(usuarioService.iniciarSesion(any(LoginRequest.class)))
+                .thenThrow(new ResponseStatusException(HttpStatus.LOCKED, "Tu cuenta está bloqueada"));
+
+        mockMvc.perform(post("/api/usuarios/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"correo\":\"camila@pagoflex.cl\",\"contrasena\":\"x\"}"))
+                .andExpect(status().isLocked());
     }
 }

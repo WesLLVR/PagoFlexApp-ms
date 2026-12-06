@@ -1,14 +1,18 @@
 package cl.duocuc.usuarios.controller;
 
+import cl.duocuc.usuarios.dto.AccionAdminRequest;
 import cl.duocuc.usuarios.dto.ActualizarPerfilRequest;
 import cl.duocuc.usuarios.dto.CambiarContrasenaRequest;
+import cl.duocuc.usuarios.dto.CambiarEstadoRequest;
 import cl.duocuc.usuarios.dto.CrearPersonaRequest;
 import cl.duocuc.usuarios.dto.LoginRequest;
 import cl.duocuc.usuarios.dto.PaginaResponse;
 import cl.duocuc.usuarios.dto.RecuperarRequest;
 import cl.duocuc.usuarios.dto.RecuperarResponse;
+import cl.duocuc.usuarios.dto.RegistroUsuarioRequest;
 import cl.duocuc.usuarios.dto.RestablecerRequest;
 import cl.duocuc.usuarios.dto.UsuarioResponse;
+import cl.duocuc.usuarios.service.AlmacenamientoService;
 import cl.duocuc.usuarios.service.UsuarioService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -18,6 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -58,11 +63,30 @@ public class UsuarioController {
         return usuarioService.buscarPorRut(rut);
     }
 
-    @Operation(summary = "Crea una persona sin contraseña (lo usa compromisos-service)")
+    @Operation(summary = "Crea una persona con contraseña temporal enviada por correo (lo usa compromisos-service)")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public UsuarioResponse crearPersona(@RequestBody CrearPersonaRequest datos) {
         return usuarioService.crearPersona(datos);
+    }
+
+    @Operation(summary = "El administrador registra un usuario con su rol; la contraseña temporal llega por correo")
+    @PostMapping("/registro")
+    @ResponseStatus(HttpStatus.CREATED)
+    public UsuarioResponse registrar(@RequestBody RegistroUsuarioRequest datos) {
+        return usuarioService.registrar(datos);
+    }
+
+    @Operation(summary = "El administrador activa o desactiva una cuenta")
+    @PatchMapping("/{id}/estado")
+    public UsuarioResponse cambiarEstado(@PathVariable Long id, @RequestBody CambiarEstadoRequest datos) {
+        return usuarioService.cambiarEstado(id, datos);
+    }
+
+    @Operation(summary = "El administrador genera y envía por correo una nueva contraseña temporal")
+    @PostMapping("/{id}/clave-temporal")
+    public UsuarioResponse reenviarClaveTemporal(@PathVariable Long id, @RequestBody AccionAdminRequest datos) {
+        return usuarioService.reenviarClaveTemporal(id, datos);
     }
 
     @Operation(summary = "Inicia sesión con correo y contraseña")
@@ -71,7 +95,7 @@ public class UsuarioController {
         return usuarioService.iniciarSesion(datos);
     }
 
-    @Operation(summary = "Genera un código de 6 dígitos para recuperar la contraseña")
+    @Operation(summary = "Envía por correo un código de 6 dígitos para recuperar la contraseña")
     @PostMapping("/recuperar")
     public RecuperarResponse recuperar(@RequestBody RecuperarRequest datos) {
         return usuarioService.recuperar(datos.correo());
@@ -106,9 +130,11 @@ public class UsuarioController {
     @Operation(summary = "Descarga la foto de perfil")
     @GetMapping("/{id}/avatar")
     public ResponseEntity<byte[]> obtenerAvatar(@PathVariable Long id) {
+        byte[] imagen = usuarioService.obtenerAvatar(id);
+        String tipo = AlmacenamientoService.tipoDeImagen(imagen);
         return ResponseEntity.ok()
-                .contentType(MediaType.IMAGE_JPEG)
-                .body(usuarioService.obtenerAvatar(id));
+                .contentType(tipo == null ? MediaType.IMAGE_JPEG : MediaType.parseMediaType(tipo))
+                .body(imagen);
     }
 
     @Operation(summary = "Quita la foto de perfil")

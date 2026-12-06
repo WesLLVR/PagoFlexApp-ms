@@ -4,6 +4,7 @@ import cl.duocuc.usuarios.model.Rol;
 import cl.duocuc.usuarios.model.Usuario;
 import cl.duocuc.usuarios.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 
@@ -13,15 +14,24 @@ import java.util.List;
 @RequiredArgsConstructor
 public class DatosIniciales implements CommandLineRunner {
 
-    private static final String CLAVE_INICIAL = "123456";
+    static final String CLAVE_INICIAL = "PagoFlex#2026";
+    static final String CORREO_ADMINISTRADOR = "admin@pagoflex.cl";
 
     private final UsuarioRepository usuarioRepository;
+    private final PasswordEncoder passwordEncoder;
 
     @Override
     public void run(String... args) {
-        if (usuarioRepository.count() > 0) {
-            return;
+        if (usuarioRepository.count() == 0) {
+            cargarUsuarios();
         }
+        if (usuarioRepository.findByCorreoIgnoreCase(CORREO_ADMINISTRADOR).isEmpty()) {
+            usuarioRepository.save(administrador());
+        }
+        cifrarContrasenasAntiguas();
+    }
+
+    private void cargarUsuarios() {
         usuarioRepository.saveAll(List.of(
                 cliente("Camila Andrea Rojas Peña", "15.834.207-3", "camila@pagoflex.cl", "+56 9 0000 0101", "Maipú"),
                 cliente("Luis Alberto Muñoz Tapia", "12.476.318-5", "luis@pagoflex.cl", "+56 9 0000 0102", "Puente Alto"),
@@ -46,23 +56,43 @@ public class DatosIniciales implements CommandLineRunner {
         ));
     }
 
+    private void cifrarContrasenasAntiguas() {
+        List<Usuario> antiguos = usuarioRepository.findAll().stream()
+                .filter(u -> u.getContrasena() != null && !esHash(u.getContrasena()))
+                .toList();
+        antiguos.forEach(u -> u.setContrasena(passwordEncoder.encode(CLAVE_INICIAL)));
+        usuarioRepository.saveAll(antiguos);
+    }
+
+    private boolean esHash(String valor) {
+        return valor.startsWith("$2") && valor.length() == 60;
+    }
+
+    private Usuario administrador() {
+        return Usuario.builder()
+                .nombre("Carolina Andrea Vega Rojas").rut("16.123.456-7").correo(CORREO_ADMINISTRADOR)
+                .contrasena(passwordEncoder.encode(CLAVE_INICIAL))
+                .telefono("+56 9 0000 0001").rol(Rol.ADMINISTRADOR).cargo("Administradora de la plataforma")
+                .build();
+    }
+
     private Usuario cliente(String nombre, String rut, String correo, String telefono, String comuna) {
         return Usuario.builder()
-                .nombre(nombre).rut(rut).correo(correo).contrasena(CLAVE_INICIAL)
+                .nombre(nombre).rut(rut).correo(correo).contrasena(passwordEncoder.encode(CLAVE_INICIAL))
                 .telefono(telefono).comuna(comuna).rol(Rol.USUARIO_FINAL)
                 .build();
     }
 
     private Usuario agente(String nombre, String rut, String correo, String cargo) {
         return Usuario.builder()
-                .nombre(nombre).rut(rut).correo(correo).contrasena(CLAVE_INICIAL)
+                .nombre(nombre).rut(rut).correo(correo).contrasena(passwordEncoder.encode(CLAVE_INICIAL))
                 .rol(Rol.AGENTE).cargo(cargo)
                 .build();
     }
 
     private Usuario ejecutivo(String nombre, String rut, String correo, String telefono, Long empresaId, String cargo) {
         return Usuario.builder()
-                .nombre(nombre).rut(rut).correo(correo).contrasena(CLAVE_INICIAL)
+                .nombre(nombre).rut(rut).correo(correo).contrasena(passwordEncoder.encode(CLAVE_INICIAL))
                 .telefono(telefono).rol(Rol.EJECUTIVO).empresaId(empresaId).cargo(cargo)
                 .build();
     }

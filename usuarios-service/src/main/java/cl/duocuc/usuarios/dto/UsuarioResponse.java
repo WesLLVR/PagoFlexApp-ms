@@ -11,6 +11,8 @@ public record UsuarioResponse(
         String rolNombre,
         Long empresaId,
         String cargo,
-        String avatarUrl
+        String avatarUrl,
+        boolean activo,
+        boolean debeCambiarContrasena
 ) {
 }
