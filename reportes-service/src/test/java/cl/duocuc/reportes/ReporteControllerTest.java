@@ -121,7 +121,8 @@ class ReporteControllerTest {
     @Test
     void foto_subirVerYQuitar() throws Exception {
         when(reporteService.subirFoto(eq(12L), any(MultipartFile.class))).thenReturn(reporte("ABIERTO"));
-        when(reporteService.obtenerFoto(12L)).thenReturn(new byte[]{1, 2});
+        byte[] jpg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 2};
+        when(reporteService.obtenerFoto(12L)).thenReturn(jpg);
         when(reporteService.eliminarFoto(12L)).thenReturn(reporte("ABIERTO"));
 
         mockMvc.perform(multipart("/api/reportes/12/foto")
@@ -129,7 +130,7 @@ class ReporteControllerTest {
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/reportes/12/foto"))
                 .andExpect(content().contentType(MediaType.IMAGE_JPEG))
-                .andExpect(content().bytes(new byte[]{1, 2}));
+                .andExpect(content().bytes(jpg));
         mockMvc.perform(delete("/api/reportes/12/foto")).andExpect(status().isOk());
     }
 }

@@ -41,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -243,7 +244,7 @@ class ReporteServiceTest {
         when(reporteRepository.findById(12L)).thenReturn(Optional.of(abierto));
         when(reporteRepository.findTopByCompromisoIdOrderByIdDesc(36L)).thenReturn(Optional.of(abierto));
         when(reporteRepository.findTopByCompromisoIdOrderByIdDesc(99L)).thenReturn(Optional.empty());
-        when(historialRepository.findByReporteIdOrderByFechaAsc(12L)).thenReturn(List.of(
+        when(historialRepository.findByReporteIdOrderByFechaAscIdAsc(12L)).thenReturn(List.of(
                 HistorialEstado.builder().reporteId(12L).estadoNuevo(EstadoReporte.ABIERTO).autor("Luis Muñoz").fecha(LocalDateTime.now()).build(),
                 HistorialEstado.builder().reporteId(12L).estadoAnterior(EstadoReporte.ABIERTO).estadoNuevo(EstadoReporte.EN_GESTION)
                         .autor("Andrés Lagos").fecha(LocalDateTime.now()).build()));
@@ -282,6 +283,7 @@ class ReporteServiceTest {
 
         assertEquals("RESUELTO", respuesta.estado());
         assertEquals("Revisamos tu pago y quedó registrado", respuesta.respuesta());
+        verify(compromisoClient).cambiarEstado(36L, "PENDIENTE");
     }
 
     @Test
@@ -304,6 +306,16 @@ class ReporteServiceTest {
 
         assertEquals("EN_GESTION", respuesta.estado());
         assertNull(respuesta.fechaResolucion());
+        verify(compromisoClient).cambiarEstado(36L, "EN_REVISION");
+    }
+
+    @Test
+    void resolver_siLaCuotaYaNoEstaEnRevision_igualQuedaResuelto() {
+        when(reporteRepository.findById(12L)).thenReturn(Optional.of(reporte(EstadoReporte.EN_GESTION, 9L)));
+        doThrow(new ResponseStatusException(HttpStatus.CONFLICT, "No se puede pasar el compromiso de PAGADO a PENDIENTE"))
+                .when(compromisoClient).cambiarEstado(36L, "PENDIENTE");
+
+        assertEquals("RESUELTO", reporteService.resolver(12L, 9L, "Revisamos tu pago y quedó registrado").estado());
     }
 
     @Test
@@ -356,5 +368,41 @@ class ReporteServiceTest {
 
         assertFalse(reporteService.atrasado(resueltoAntiguo));
         assertFalse(reporteService.atrasado(reporte(EstadoReporte.ABIERTO, null)));
+    }
+
+    @Test
+    void tomar_reporteYaTomado_responde409() {
+        when(reporteRepository.findById(12L)).thenReturn(Optional.of(reporte(EstadoReporte.ESPERANDO_USUARIO, 9L)));
+        when(usuarioClient.obtener(10L)).thenReturn(new UsuarioDto(10L, "Daniela Ortiz", "AGENTE"));
+
+        assertEquals(HttpStatus.CONFLICT,
+                assertThrows(ResponseStatusException.class, () -> reporteService.tomar(12L, 10L)).getStatusCode());
+    }
+
+    @Test
+    void resolver_esperandoRespuesta_quedaResueltoConElEstadoAnteriorEnElHistorial() {
+        when(reporteRepository.findById(12L)).thenReturn(Optional.of(reporte(EstadoReporte.ESPERANDO_USUARIO, 9L)));
+
+        ReporteResponse respuesta = reporteService.resolver(12L, 9L, "Revisamos el comprobante y ya está correcto");
+
+        assertEquals("RESUELTO", respuesta.estado());
+        verify(historialRepository).save(argThat((HistorialEstado h) ->
+                h.getEstadoAnterior() == EstadoReporte.ESPERANDO_USUARIO && h.getEstadoNuevo() == EstadoReporte.RESUELTO));
+    }
+
+    @Test
+    void reabrir_reporteQueNoEstaResuelto_responde409() {
+        when(reporteRepository.findById(12L)).thenReturn(Optional.of(reporte(EstadoReporte.ESPERANDO_USUARIO, 9L)));
+
+        assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class,
+                () -> reporteService.reabrir(12L, 2L, "Sigue apareciendo el cobro")).getStatusCode());
+    }
+
+    @Test
+    void resumen_sumaLosQueEsperanRespuestaComoEnGestion() {
+        when(reporteRepository.findAll()).thenReturn(List.of(
+                reporte(EstadoReporte.EN_GESTION, 9L), reporte(EstadoReporte.ESPERANDO_USUARIO, 9L)));
+
+        assertEquals(2, reporteService.resumen().enGestion());
     }
 }

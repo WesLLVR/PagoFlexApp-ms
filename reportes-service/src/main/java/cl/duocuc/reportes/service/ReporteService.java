@@ -43,7 +43,8 @@ public class ReporteService {
 
     private static final Map<EstadoReporte, Set<EstadoReporte>> TRANSICIONES = Map.of(
             EstadoReporte.ABIERTO, Set.of(EstadoReporte.EN_GESTION),
-            EstadoReporte.EN_GESTION, Set.of(EstadoReporte.RESUELTO),
+            EstadoReporte.EN_GESTION, Set.of(EstadoReporte.ESPERANDO_USUARIO, EstadoReporte.RESUELTO),
+            EstadoReporte.ESPERANDO_USUARIO, Set.of(EstadoReporte.EN_GESTION, EstadoReporte.RESUELTO),
             EstadoReporte.RESUELTO, Set.of(EstadoReporte.EN_GESTION, EstadoReporte.CERRADO),
             EstadoReporte.CERRADO, Set.of()
     );
@@ -122,7 +123,7 @@ public class ReporteService {
         List<Reporte> todos = reporteRepository.findAll();
         return new ResumenReportesResponse(
                 contar(todos, EstadoReporte.ABIERTO),
-                contar(todos, EstadoReporte.EN_GESTION),
+                contar(todos, EstadoReporte.EN_GESTION) + contar(todos, EstadoReporte.ESPERANDO_USUARIO),
                 contar(todos, EstadoReporte.RESUELTO),
                 contar(todos, EstadoReporte.CERRADO),
                 (int) todos.stream().filter(this::atrasado).count()
@@ -142,6 +143,9 @@ public class ReporteService {
     public ReporteResponse tomar(Long id, Long agenteId) {
         Reporte reporte = buscar(id);
         UsuarioDto agente = buscarAgente(agenteId);
+        if (reporte.getEstado() != EstadoReporte.ABIERTO) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Este reporte ya lo tomó un agente");
+        }
         cambiar(reporte, EstadoReporte.EN_GESTION);
 
         reporte.setAgenteId(agente.id());
@@ -164,13 +168,15 @@ public class ReporteService {
         if (texto.length() < LARGO_MINIMO || texto.length() > LARGO_MAXIMO) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La respuesta debe tener entre 10 y 300 caracteres");
         }
+        EstadoReporte anterior = reporte.getEstado();
         cambiar(reporte, EstadoReporte.RESUELTO);
 
         reporte.setRespuesta(texto);
         reporte.setFechaResolucion(ahora());
         reporteRepository.save(reporte);
-        registrar(id, EstadoReporte.EN_GESTION, EstadoReporte.RESUELTO, reporte.getNombreAgente(), texto,
+        registrar(id, anterior, EstadoReporte.RESUELTO, reporte.getNombreAgente(), texto,
                 reporte.getFechaResolucion());
+        moverCompromiso(reporte.getCompromisoId(), "PENDIENTE");
         return aRespuesta(reporte);
     }
 
@@ -181,11 +187,15 @@ public class ReporteService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Cuéntanos por qué no quedó resuelto (mínimo 10 caracteres)");
         }
+        if (reporte.getEstado() != EstadoReporte.RESUELTO) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Solo puedes reabrir un reporte resuelto");
+        }
         cambiar(reporte, EstadoReporte.EN_GESTION);
 
         reporte.setFechaResolucion(null);
         reporteRepository.save(reporte);
         registrar(id, EstadoReporte.RESUELTO, EstadoReporte.EN_GESTION, reporte.getNombreUsuario(), texto, ahora());
+        moverCompromiso(reporte.getCompromisoId(), "EN_REVISION");
         return aRespuesta(reporte);
     }
 
@@ -198,14 +208,18 @@ public class ReporteService {
         registrar(id, EstadoReporte.RESUELTO, EstadoReporte.CERRADO, reporte.getNombreUsuario(), null,
                 reporte.getFechaCierre());
 
+        moverCompromiso(reporte.getCompromisoId(), "PENDIENTE");
+        return aRespuesta(reporte);
+    }
+
+    private void moverCompromiso(Long compromisoId, String estado) {
         try {
-            compromisoClient.cambiarEstado(reporte.getCompromisoId(), "PENDIENTE");
+            compromisoClient.cambiarEstado(compromisoId, estado);
         } catch (ResponseStatusException e) {
             if (e.getStatusCode() != HttpStatus.CONFLICT) {
                 throw e;
             }
         }
-        return aRespuesta(reporte);
     }
 
     public ReporteResponse subirFoto(Long id, MultipartFile archivo) {
@@ -312,7 +326,7 @@ public class ReporteService {
     }
 
     private ReporteResponse aRespuesta(Reporte reporte) {
-        List<HistorialResponse> historial = historialRepository.findByReporteIdOrderByFechaAsc(reporte.getId()).stream()
+        List<HistorialResponse> historial = historialRepository.findByReporteIdOrderByFechaAscIdAsc(reporte.getId()).stream()
                 .map(h -> new HistorialResponse(
                         h.getEstadoAnterior() == null ? null : h.getEstadoAnterior().name(),
                         h.getEstadoNuevo().name(),
@@ -348,7 +362,7 @@ public class ReporteService {
     }
 
     private LocalDateTime ahora() {
-        return LocalDateTime.now().withSecond(0).withNano(0);
+        return LocalDateTime.now().withNano(0);
     }
 
     private boolean vacio(String texto) {

@@ -8,6 +8,7 @@ import cl.duocuc.reportes.dto.ReporteResponse;
 import cl.duocuc.reportes.dto.ResolverRequest;
 import cl.duocuc.reportes.dto.ResumenReportesResponse;
 import cl.duocuc.reportes.dto.TomarRequest;
+import cl.duocuc.reportes.service.AlmacenamientoService;
 import cl.duocuc.reportes.service.ReporteService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -106,9 +107,10 @@ public class ReporteController {
     @Operation(summary = "Descarga la foto del comprobante")
     @GetMapping("/{id}/foto")
     public ResponseEntity<byte[]> obtenerFoto(@PathVariable Long id) {
+        byte[] foto = reporteService.obtenerFoto(id);
         return ResponseEntity.ok()
-                .contentType(MediaType.IMAGE_JPEG)
-                .body(reporteService.obtenerFoto(id));
+                .contentType(MediaType.parseMediaType(AlmacenamientoService.tipoDeContenido(foto)))
+                .body(foto);
     }
 
     @Operation(summary = "Quita la foto del comprobante")
