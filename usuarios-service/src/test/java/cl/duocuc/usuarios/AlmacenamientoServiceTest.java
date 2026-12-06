@@ -26,10 +26,11 @@ class AlmacenamientoServiceTest {
     void guardar_creaElArchivoYSePuedeLeerYEliminar() throws Exception {
         AlmacenamientoService almacenamiento = new AlmacenamientoService(carpeta.toString());
 
-        String nombre = almacenamiento.guardar(new MockMultipartFile("archivo", "foto.png", "image/png", new byte[]{4, 5}));
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10};
+        String nombre = almacenamiento.guardar(new MockMultipartFile("archivo", "foto.png", "image/png", png));
 
-        assertTrue(nombre.endsWith(".jpg"));
-        assertArrayEquals(new byte[]{4, 5}, almacenamiento.leer(nombre));
+        assertTrue(nombre.endsWith(".png"));
+        assertArrayEquals(png, almacenamiento.leer(nombre));
         almacenamiento.eliminar(nombre);
         assertFalse(Files.exists(carpeta.resolve(nombre)));
     }
@@ -42,6 +43,20 @@ class AlmacenamientoServiceTest {
                 new MockMultipartFile("archivo", "vacio.jpg", "image/jpeg", new byte[0]))).getStatusCode());
         assertEquals(HttpStatus.BAD_REQUEST, assertThrows(ResponseStatusException.class, () -> almacenamiento.guardar(
                 new MockMultipartFile("archivo", "datos.txt", "text/plain", new byte[]{1}))).getStatusCode());
+        assertEquals("La imagen debe ser JPG, PNG o WEBP", assertThrows(ResponseStatusException.class, () -> almacenamiento.guardar(
+                new MockMultipartFile("archivo", "falsa.jpg", "image/jpeg", "no es imagen".getBytes()))).getReason());
+        assertEquals("La imagen puede pesar hasta 5 MB", assertThrows(ResponseStatusException.class, () -> almacenamiento.guardar(
+                new MockMultipartFile("archivo", "grande.jpg", "image/jpeg", new byte[5 * 1024 * 1024 + 1]))).getReason());
+    }
+
+    @Test
+    void guardar_aceptaJpgYWebpConSuExtension() {
+        AlmacenamientoService almacenamiento = new AlmacenamientoService(carpeta.toString());
+
+        assertTrue(almacenamiento.guardar(new MockMultipartFile("archivo", "a.jpg", "image/jpeg",
+                new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1})).endsWith(".jpg"));
+        assertTrue(almacenamiento.guardar(new MockMultipartFile("archivo", "a.webp", "image/webp",
+                "RIFF0000WEBPVP8 ".getBytes())).endsWith(".webp"));
     }
 
     @Test
