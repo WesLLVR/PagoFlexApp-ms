@@ -8,6 +8,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.ColumnDefault;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -65,4 +66,24 @@ public class Usuario {
 
     @Column(name = "vencimiento_codigo")
     private LocalDateTime vencimientoCodigo;
+
+    @Column(name = "intentos_codigo", nullable = false)
+    @ColumnDefault("0")
+    private int intentosCodigo;
+
+    @Column(name = "debe_cambiar_contrasena", nullable = false)
+    @ColumnDefault("0")
+    private boolean debeCambiarContrasena;
+
+    @Builder.Default
+    @Column(nullable = false)
+    @ColumnDefault("1")
+    private boolean activo = true;
+
+    @Column(name = "intentos_fallidos", nullable = false)
+    @ColumnDefault("0")
+    private int intentosFallidos;
+
+    @Column(name = "bloqueado_hasta")
+    private LocalDateTime bloqueadoHasta;
 }
